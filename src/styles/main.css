@@ -1,0 +1,11 @@
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  background-color: #00000000;
+}
+.n-button--success-type,
+.n-button--primary-type {
+  background-color: var(--n-color);
+}
