@@ -3,6 +3,7 @@ import type { MMDLoadFiles } from '@/types/mmd'
 import { Icon } from '@iconify/vue'
 import { NButton, NList, NListItem, NPopconfirm, NPopover, NTooltip } from 'naive-ui'
 import { ref } from 'vue'
+import { createSettingWindow } from '@/utils/settingWindow'
 
 const props = defineProps<{
   models: MMDLoadFiles[]
@@ -54,8 +55,8 @@ async function handleVmdFileSelect(event: Event) {
   if (!file)
     return
 
-  if (!file.name.toLowerCase().endsWith('.vmd')) {
-    window.$message.error('请选择vmd格式的文件')
+  if (!file.name.toLowerCase().endsWith('.vmd') && !file.name.toLowerCase().endsWith('.zip')) {
+    window.$message.error('请选择vmd或zip格式的文件')
     return
   }
 
@@ -76,7 +77,7 @@ async function handleVmdFileSelect(event: Event) {
       <input
         ref="vmdFileInput"
         type="file"
-        accept=".vmd"
+        accept=".zip,.vmd"
         :style="{ display: 'none' }"
         @change="handleVmdFileSelect"
       >
@@ -236,6 +237,17 @@ async function handleVmdFileSelect(event: Event) {
           </NListItem>
         </NList>
       </NPopover>
+
+      <NTooltip to=".main-content" :keep-alive-on-hover="false" :duration="0" :animated="false">
+        <template #trigger>
+          <NButton circle strong secondary type="info" @click="() => createSettingWindow()">
+            <template #icon>
+              <Icon icon="lets-icons:setting-fill" width="18" height="18" />
+            </template>
+          </NButton>
+        </template>
+        更多设置
+      </NTooltip>
 
       <NTooltip to=".main-content" :keep-alive-on-hover="false" :duration="0" :animated="false">
         <template #trigger>

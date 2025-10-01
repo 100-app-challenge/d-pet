@@ -4,7 +4,10 @@ import { Menu } from '@tauri-apps/api/menu'
 import { TrayIcon } from '@tauri-apps/api/tray'
 import { Window } from '@tauri-apps/api/window'
 import ico from '@/assets/icon.png'
-import { useStore } from '@/store'
+import UNLOCK from '@/assets/images/mdi--unlocked-outline.png'
+import SETTING from '@/assets/images/weui--setting-outlined.png'
+import { useSettingStore } from '@/store/setting'
+import { createSettingWindow } from './settingWindow'
 
 export default async function buildTray() {
   const options: TrayIconOptions = {
@@ -14,10 +17,19 @@ export default async function buildTray() {
       items: [
         {
           id: 'unlock',
-          text: '🔒 解锁',
+          icon: await Image.fromBytes(await (await fetch(UNLOCK)).arrayBuffer()),
+          text: '解锁',
           action: async () => {
-            const store = useStore()
+            const store = useSettingStore()
             store.lockChange(false)
+          },
+        },
+        {
+          id: 'setting',
+          icon: await Image.fromBytes(await (await fetch(SETTING)).arrayBuffer()),
+          text: '设置',
+          action: async () => {
+            await createSettingWindow()
           },
         },
         {

@@ -4,23 +4,24 @@ import { useWindowSize } from '@vueuse/core'
 import { NSpin, useMessage } from 'naive-ui'
 import { storeToRefs } from 'pinia'
 import Typed from 'typed.js'
-import { onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import ControlBar from '@/components/ControlBar.vue'
 import { useStore } from '@/store'
+import { useSettingStore } from '@/store/setting'
 
 const m = useMessage()
 globalThis.window.$message = m
 
 const store = useStore()
+const settingStore = useSettingStore()
 const {
-  isHover,
-  lockModel,
   modelLists,
   animationLists,
   selectedModel,
   selectedAnimation,
   typedText,
 } = storeToRefs(store)
+const { isHover, isLocked } = storeToRefs(settingStore)
 
 const contentLoading = ref(true)
 const canvasElement = ref<HTMLCanvasElement>()
@@ -28,7 +29,7 @@ const canvasElement = ref<HTMLCanvasElement>()
 const { width: windowWidth, height: windowHeight } = useWindowSize()
 
 function mouseenter() {
-  if (!lockModel.value) {
+  if (!isLocked.value) {
     isHover.value = true
   }
 }
@@ -77,13 +78,17 @@ watch(typedText, (text) => {
     typed?.destroy()
     typed = new Typed('#type-text', {
       strings: [text],
-      typeSpeed: 50,
+      startDelay: 0,
+      fadeOutDelay: 0,
+      backDelay: 0,
+      typeSpeed: 0,
+      backSpeed: 0,
       showCursor: false,
       onComplete: () => {
         typedTimer = setTimeout(() => {
           typed?.destroy()
           typedText.value = ''
-        }, 3000)
+        }, 2000)
       },
     })
     typed.start()
@@ -91,14 +96,17 @@ watch(typedText, (text) => {
 })
 
 onMounted(async () => {
-  store.initWindow()
+  await nextTick()
+  await store.initWindow(canvasElement.value!)
   await store.initResources(canvasElement.value!)
   contentLoading.value = false
 })
 </script>
 
 <template>
-  <div class="w-full h-full">
+  <div
+    class="w-full h-full rounded-[12px] transition-all overflow-hidden"
+  >
     <NSpin v-model:show="contentLoading">
       <div
         class="main-content flex w-full justify-end h-full overflow-hidden "
@@ -107,7 +115,7 @@ onMounted(async () => {
       >
         <ControlBar
           v-model:show="isHover"
-          v-model:lock="lockModel"
+          v-model:lock="isLocked"
           :models="modelLists"
           :animations="animationLists"
           :selected-model="selectedModel"
@@ -119,22 +127,27 @@ onMounted(async () => {
           @delete-animation="deleteAnimation"
           @select-zip-or-bpmx="selectModelZipOrBpmx"
           @add-animation="addAnimation"
-          @lock-change="(isLock) => store.lockChange(isLock)"
+          @lock-change="(isLock) => settingStore.lockChange(isLock)"
         />
         <main
-          class="container relative flex-grow flex select-none overflow-hidden"
+          class="relative flex-grow flex select-none"
         >
           <canvas
             ref="canvasElement"
             width="220"
             height="400"
-            style="outline: none; background: transparent; border-radius: 12px; overflow: hidden;"
+            style="outline: none; background: transparent; border-radius: 12px; overflow: auto;"
             :style="{ border: isHover ? '1px solid white' : '1px solid transparent' }"
           />
           <div
             v-show="typedText"
             id="type-text"
-            class="absolute left-0 right-0 bottom-0 text-white bg-black/50 p-2 text-xs pointer-events-none transition-all duration-300 backdrop-blur-sm"
+            class="absolute left-0 right-0 bottom-0 text-white bg-black/50 p-2 m-2 text-xs pointer-events-none transition-all duration-300 backdrop-blur-sm"
+          />
+          <div
+            v-show="isHover"
+            class="move-point absolute left-0 bottom-0 w-[6px] h-[6px] rounded-lg transition-all cursor-sw-resize bg-gray-5 hover:bg-red "
+            @mousedown="store.startResizeDrag"
           />
         </main>
       </div>

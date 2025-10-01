@@ -3,17 +3,44 @@ import type { IMmdWasmInstance, MmdMesh, MmdWasmAnimation, MmdWasmModel } from '
 import type { PmLoader } from 'babylon-mmd/esm/Loader/pmLoader'
 import type { MMDLoadFiles } from '@/types/mmd'
 import type { ListFile } from '@/utils/fs'
-import { ArcRotateCamera, Color3, Color4, CreateGround, DirectionalLight, LoadAssetContainerAsync, Scene, ShadowGenerator, TransformNode, Vector3 } from '@babylonjs/core'
+import {
+  ArcRotateCamera,
+  Color3,
+  Color4,
+  CreateGround,
+  DirectionalLight,
+  LoadAssetContainerAsync,
+  Scene,
+  ShadowGenerator,
+  TransformNode,
+  Vector3,
+} from '@babylonjs/core'
 import * as BABYLON from '@babylonjs/core'
 import { ShadowOnlyMaterial } from '@babylonjs/materials/shadowOnly/shadowOnlyMaterial'
 import * as fs from '@tauri-apps/plugin-fs'
-import { BpmxLoader, BvmdLoader, GetMmdWasmInstance, MmdStandardMaterialBuilder, MmdWasmInstanceTypeMPR, MmdWasmPhysics, MmdWasmRuntime, MmdWasmRuntimeAnimationEvaluationType, PmdLoader, PmxLoader, SdefInjector, VmdLoader, VpdLoader } from 'babylon-mmd'
+import {
+  BpmxLoader,
+  BvmdLoader,
+  GetMmdWasmInstance,
+  MmdStandardMaterialBuilder,
+  MmdWasmInstanceTypeMPR,
+  MmdWasmPhysics,
+  MmdWasmRuntime,
+  MmdWasmRuntimeAnimationEvaluationType,
+  PmdLoader,
+  PmxLoader,
+  SdefInjector,
+  VmdLoader,
+  VpdLoader,
+} from 'babylon-mmd'
 // for use Ammo.js physics engine, uncomment following line.
 // import ammoPhysics from "babylon-mmd/esm/Runtime/Physics/External/ammo.wasm";
 // import { MmdPlayerControl } from 'babylon-mmd/esm/Runtime/Util/mmdPlayerControl'
 import { defineStore } from 'pinia'
 import { ref, shallowReactive } from 'vue'
+import { useStore } from '.'
 import { useAiStore } from './ai'
+import { useSettingStore } from './setting'
 import '@babylonjs/loaders/OBJ/index'
 import '@babylonjs/loaders/STL/index'
 import '@babylonjs/core/Loading/loadingScreen'
@@ -31,13 +58,16 @@ import 'babylon-mmd/esm/Runtime/Animation/mmdRuntimeModelAnimationContainer'
 import 'babylon-mmd/esm/Runtime/Animation/mmdCompositeRuntimeModelAnimation'
 
 export const useMMDStore = defineStore('mmd', () => {
+  const store = useStore()
+  const settingStore = useSettingStore()
+
   const canvas = ref<HTMLCanvasElement>()
   const engine = ref<Engine>()
   const scene = ref<Scene>()
-  const assetContainer = ref<AssetContainer>()
+  const assetContainers = ref<AssetContainer[]>([])
   const mmdRuntime = ref<MmdWasmRuntime>()
 
-  const mmdModel = ref<MmdWasmModel>()
+  const mmdModels = ref<MmdWasmModel[]>([])
   const pmxLoader = ref<PmxLoader>()
   const bpmxLoader = ref<BpmxLoader>()
   const pmdLoader = ref<PmdLoader>()
@@ -173,9 +203,25 @@ export const useMMDStore = defineStore('mmd', () => {
     mmdRuntime.value.evaluationType = MmdWasmRuntimeAnimationEvaluationType.Buffered
     mmdRuntime.value.loggingEnabled = false
     mmdRuntime.value.register(scene.value)
-    mmdRuntime.value.onPauseAnimationObservable.add(() => {
-      const aiStore = useAiStore()
-      aiStore.generate()
+    mmdRuntime.value.onPauseAnimationObservable.add(async () => {
+      if (settingStore.aiEnabled) {
+        const aiStore = useAiStore()
+        aiStore.generate()
+      }
+      else {
+        if (settingStore.actionLoopMode === 'list') {
+          if (mmdModels.value.length) {
+            const mmdModel = mmdModels.value[0]
+            const index = store.animationLists.findIndex(f => f.name === mmdModel.currentAnimation?.animation.name)
+            const nextIndex = index < store.animationLists.length - 1 ? index + 1 : 0
+            await store.loadAnimation(store.animationLists[nextIndex])
+          }
+        }
+        else if (settingStore.actionLoopMode === 'single') {
+          await mmdRuntime.value?.playAnimation()
+          mmdRuntime.value?.seekAnimation(0)
+        }
+      }
     })
     // mmdRuntime.value.playAnimation()
     engine.value.runRenderLoop(() => {
@@ -199,7 +245,7 @@ export const useMMDStore = defineStore('mmd', () => {
     if (!loader) {
       throw new Error(`${suffix} loader is not initialized`)
     }
-    if (!loadFiles.listFiles.find(file => file.name.endsWith(suffix))) {
+    if (!loadFiles.listFiles.find(file => file.name.toLowerCase().endsWith(suffix))) {
       throw new Error(`${suffix} file not found`)
     }
     const files: File[] = []
@@ -216,42 +262,54 @@ export const useMMDStore = defineStore('mmd', () => {
         files.push(file)
       }
     }))
-
-    const mainFile = files.find(file => file.name.endsWith(suffix))!
     saveCurrentAnimationState()
-
-    if (mmdModel.value) {
-      mmdRuntime.value?.destroyMmdModel(mmdModel.value)
-      mmdModel.value.mesh.dispose()
-      mmdModel.value = undefined
+    if (mmdModels.value?.length) {
+      for (const mmdModel of mmdModels.value) {
+        mmdRuntime.value?.destroyMmdModel(mmdModel as MmdWasmModel)
+        mmdModel.mesh.dispose()
+      }
+      mmdModels.value = []
     }
 
-    assetContainer.value?.dispose()
-    assetContainer.value = undefined
-
-    assetContainer.value = await LoadAssetContainerAsync(
-      mainFile,
-      scene.value,
-      {
-        rootUrl: mainFile.webkitRelativePath.substring(0, mainFile.webkitRelativePath.lastIndexOf('/') + 1),
-        pluginOptions: {
-          mmdmodel: {
-            referenceFiles: files,
-            materialBuilder: config.materialBuilder,
-            loggingEnabled: false,
-          },
-        },
-      },
-    )
-
-    assetContainer.value.addAllToScene()
-    const mmdMesh = assetContainer.value.meshes[0] as MmdMesh
-    config.shadowGenerator?.addShadowCaster(mmdMesh)
-    mmdModel.value = mmdRuntime.value?.createMmdModel(mmdMesh, {
-      buildPhysics: {
-        disableOffsetForConstraintFrame: true,
-      },
+    assetContainers.value?.forEach((container) => {
+      container.dispose()
     })
+    assetContainers.value = []
+
+    let mmdMesh: MmdMesh | undefined
+
+    for (const file of files) {
+      if (file.name.toLowerCase().endsWith(suffix)) {
+        const assetContainer = await LoadAssetContainerAsync(
+          file,
+          scene.value,
+          {
+            rootUrl: file.webkitRelativePath.substring(0, file.webkitRelativePath.lastIndexOf('/') + 1),
+            pluginOptions: {
+              mmdmodel: {
+                referenceFiles: files,
+                materialBuilder: config.materialBuilder,
+                loggingEnabled: false,
+              },
+            },
+          },
+        )
+        assetContainers.value.push(assetContainer)
+
+        assetContainer.addAllToScene()
+        mmdMesh = assetContainer.meshes[0] as MmdMesh
+        config.shadowGenerator?.addShadowCaster(mmdMesh)
+        const mmdModel = mmdRuntime.value?.createMmdModel(mmdMesh, {
+          buildPhysics: {
+            disableOffsetForConstraintFrame: true,
+          },
+        })
+        if (mmdModel) {
+          mmdModels.value.push(mmdModel)
+          break // 只载入一个model
+        }
+      }
+    }
 
     // 恢复动画状态
     await restoreAnimationState()
@@ -279,42 +337,78 @@ export const useMMDStore = defineStore('mmd', () => {
     if (!loader) {
       throw new Error(`${suffix} loader is not initialized`)
     }
-    if (!mmdModel.value) {
+    if (!mmdModels.value.length) {
       throw new Error('MMD model is not initialized')
     }
     const file = loadFiles.listFiles.find(file => file.name.endsWith(suffix) && !file.isDirectory)
     if (!file) {
       throw new Error(`${suffix} file not found`)
     }
-    const animation = Array.from(
-      mmdModel.value.runtimeAnimations.entries(),
-    )
-      .find(([_handler, animation]) => animation.animation.name === loadFiles.name)
-    if (!animation) {
-      const data = await getFileData(file)
-      if (loader instanceof VmdLoader) {
-        const newMmdAnimation = await loader.loadFromBufferAsync(loadFiles.name, data!.buffer)
-        const modelRuntimeAnimationHandle = mmdModel.value.createRuntimeAnimation(newMmdAnimation)
-        mmdModel.value.setRuntimeAnimation(modelRuntimeAnimationHandle)
-        await mmdRuntime.value?.playAnimation()
-        mmdRuntime.value?.seekAnimation(0)
-        return newMmdAnimation
-      }
-      else if (loader instanceof VpdLoader) {
-        const newMmdAnimation = loader.loadFromBuffer(loadFiles.name, data!.buffer)
-        const modelRuntimeAnimationHandle = mmdModel.value.createRuntimeAnimation(newMmdAnimation)
-        mmdModel.value.setRuntimeAnimation(modelRuntimeAnimationHandle)
-        await mmdRuntime.value?.playAnimation()
-        mmdRuntime.value?.seekAnimation(0)
-        return newMmdAnimation
+    for (const file of loadFiles.listFiles) {
+      if (file.name.endsWith(suffix) && !file.isDirectory) {
+        for (const mmdModel of mmdModels.value) {
+          const animation = Array.from(
+            mmdModel.runtimeAnimations.entries(),
+          )
+            .find(([_handler, animation]) => animation.animation.name === loadFiles.name)
+          if (!animation) {
+            const data = await getFileData(file)
+            if (loader instanceof VmdLoader) {
+              const newMmdAnimation = await loader.loadFromBufferAsync(loadFiles.name, data!.buffer)
+              const modelRuntimeAnimationHandle = mmdModel.createRuntimeAnimation(newMmdAnimation)
+              mmdModel.setRuntimeAnimation(modelRuntimeAnimationHandle)
+              await mmdRuntime.value?.playAnimation()
+              mmdRuntime.value?.seekAnimation(0)
+              return newMmdAnimation
+            }
+            else if (loader instanceof VpdLoader) {
+              const newMmdAnimation = loader.loadFromBuffer(loadFiles.name, data!.buffer)
+              const modelRuntimeAnimationHandle = mmdModel.createRuntimeAnimation(newMmdAnimation)
+              mmdModel.setRuntimeAnimation(modelRuntimeAnimationHandle)
+              await mmdRuntime.value?.playAnimation()
+              mmdRuntime.value?.seekAnimation(0)
+              return newMmdAnimation
+            }
+          }
+          else {
+            mmdModel.setRuntimeAnimation(animation[0])
+            await mmdRuntime.value?.playAnimation()
+            mmdRuntime.value?.seekAnimation(0)
+            return animation[1].animation
+          }
+        }
       }
     }
-    else {
-      mmdModel.value?.setRuntimeAnimation(animation[0])
-      await mmdRuntime.value?.playAnimation()
-      mmdRuntime.value?.seekAnimation(0)
-      return animation[1].animation
-    }
+
+    // const animation = Array.from(
+    //   mmdModel.value.runtimeAnimations.entries(),
+    // )
+    //   .find(([_handler, animation]) => animation.animation.name === loadFiles.name)
+    // if (!animation) {
+    //   const data = await getFileData(file)
+    //   if (loader instanceof VmdLoader) {
+    //     const newMmdAnimation = await loader.loadFromBufferAsync(loadFiles.name, data!.buffer)
+    //     const modelRuntimeAnimationHandle = mmdModel.value.createRuntimeAnimation(newMmdAnimation)
+    //     mmdModel.value.setRuntimeAnimation(modelRuntimeAnimationHandle)
+    //     await mmdRuntime.value?.playAnimation()
+    //     mmdRuntime.value?.seekAnimation(0)
+    //     return newMmdAnimation
+    //   }
+    //   else if (loader instanceof VpdLoader) {
+    //     const newMmdAnimation = loader.loadFromBuffer(loadFiles.name, data!.buffer)
+    //     const modelRuntimeAnimationHandle = mmdModel.value.createRuntimeAnimation(newMmdAnimation)
+    //     mmdModel.value.setRuntimeAnimation(modelRuntimeAnimationHandle)
+    //     await mmdRuntime.value?.playAnimation()
+    //     mmdRuntime.value?.seekAnimation(0)
+    //     return newMmdAnimation
+    //   }
+    // }
+    // else {
+    //   mmdModel.value?.setRuntimeAnimation(animation[0])
+    //   await mmdRuntime.value?.playAnimation()
+    //   mmdRuntime.value?.seekAnimation(0)
+    //   return animation[1].animation
+    // }
   }
 
   async function loadVmdAnimation(loadFiles: MMDLoadFiles) {
@@ -332,7 +426,7 @@ export const useMMDStore = defineStore('mmd', () => {
       pmd: loadPmdModel,
     }
     for (const [modelType, modelFunc] of Object.entries(mapper)) {
-      const mainFile = file.listFiles.find(file => file.name.endsWith(`.${modelType}`))
+      const mainFile = file.listFiles.find(file => file.name.toLowerCase().endsWith(`.${modelType}`))
       if (mainFile) {
         return await modelFunc(file)
       }
@@ -358,28 +452,31 @@ export const useMMDStore = defineStore('mmd', () => {
 
   // 新增：保存当前动画状态
   function saveCurrentAnimationState() {
-    if (mmdModel.value && mmdModel.value.currentAnimation) {
-      currentAnimationName.value = mmdModel.value.currentAnimation.animation as MmdWasmAnimation
-      isAnimationPlaying.value = mmdRuntime.value?.isAnimationPlaying || false
-      // Array.from(
-      //   mmdModel.value.runtimeAnimations.entries(),
-      // )
-      //   .forEach(([handler, animation]) => {
-      //     savedAnimations.value.set(handler, animation)
-      //   })
+    if (!mmdModels.value.length) {
+      currentAnimationName.value = undefined
+      isAnimationPlaying.value = false
+    }
+    else {
+      const mmdModel = mmdModels.value[0]
+      if (mmdModel && mmdModel.currentAnimation) {
+        currentAnimationName.value = mmdModel.currentAnimation.animation as MmdWasmAnimation
+        isAnimationPlaying.value = mmdRuntime.value?.isAnimationPlaying || false
+      }
     }
   }
 
   // 新增：恢复动画状态
   async function restoreAnimationState() {
-    if (!mmdModel.value)
+    if (!mmdModels.value.length)
       return
     // 如果之前有正在播放的动画，则恢复播放
     if (currentAnimationName.value) {
-      const handler = mmdModel.value.createRuntimeAnimation(currentAnimationName.value)
-      mmdModel.value.setRuntimeAnimation(handler)
-      if (isAnimationPlaying.value) {
-        await mmdRuntime.value?.playAnimation()
+      for (const mmdModel of mmdModels.value) {
+        const handler = mmdModel.createRuntimeAnimation(currentAnimationName.value)
+        mmdModel.setRuntimeAnimation(handler)
+        if (isAnimationPlaying.value) {
+          await mmdRuntime.value?.playAnimation()
+        }
       }
     }
   }

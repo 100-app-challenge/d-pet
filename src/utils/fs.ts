@@ -11,7 +11,6 @@ export async function listAllFilesRecursively(dirPath = 'models', baseDir = fs.B
 
   const readDirRecursive = async (currentPath: string) => {
     const entries = await fs.readDir(currentPath, { baseDir })
-
     for (const entry of entries) {
       const fullPath = `${currentPath}/${entry.name}`
 

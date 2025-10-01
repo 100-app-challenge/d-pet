@@ -2,7 +2,6 @@
 import type { NDateLocale, NLocale } from 'naive-ui'
 import { darkTheme, NConfigProvider, NMessageProvider, useOsTheme } from 'naive-ui'
 import { computed, ref } from 'vue'
-import Home from '@/views/home/index.vue'
 
 const locale = ref<NLocale | null>(null)
 const dateLocale = ref<NDateLocale | null>(null)
@@ -12,9 +11,12 @@ const theme = computed(() => (osTheme.value === 'dark' ? darkTheme : null))
 </script>
 
 <template>
-  <NConfigProvider :theme="theme" :locale="locale" :date-locale="dateLocale">
+  <NConfigProvider
+    :theme="theme" :locale="locale" :date-locale="dateLocale"
+    class="w-full h-full overflow-hidden"
+  >
     <NMessageProvider>
-      <Home />
+      <router-view />
     </NMessageProvider>
   </NConfigProvider>
 </template>

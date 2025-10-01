@@ -5,9 +5,13 @@ import { OpenAI } from 'openai'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import SYSTEM from '@/assets/system.txt?raw'
+import { get_active_window } from '@/utils/window'
 import { useStore } from '.'
+import { useSettingStore } from './setting'
 
 export const useAiStore = defineStore('ai', () => {
+  const store = useStore()
+  const settingStore = useSettingStore()
   const config = {
     model: 'GLM-4-Flash',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4/',
@@ -25,13 +29,20 @@ export const useAiStore = defineStore('ai', () => {
   const actionHistories = ref<string[]>([])
 
   const getSystem = () => {
-    const store = useStore()
     const t = `你醒来的时间是:${new Date().toLocaleString()}`
     const model = ` 你现在的人物模型是:${store.selectedModel?.name}`
     return `${SYSTEM}\n${t}\n${model}`
   }
 
   async function additionalInfo(origin: string) {
+    const windowTitle = await get_active_window()
+    let w = ''
+    if (
+      windowTitle
+      && !windowTitle.endsWith('DevTools')
+      && windowTitle !== 'd-pet') {
+      w = `当前正在工作的程序是: "${windowTitle}"`
+    }
     const modelChangeInfo = await changeModel()
     let m = ''
     if (modelChangeInfo) {
@@ -39,12 +50,10 @@ export const useAiStore = defineStore('ai', () => {
     }
     const i = '你偶尔会进行“无聊的动作”等类似的行为;'
     const t = `现在的时间是${new Date().toLocaleString()}`
-
-    return `${m}\n${t}\n\n${i}\n\n${origin}`
+    return `${m}\n${t}\n${w}\n${i}\n${origin}`
   }
 
   function getTools(): Array<ChatCompletionTool> {
-    const store = useStore()
     return [{
       type: 'function',
       function: {
@@ -84,7 +93,6 @@ export const useAiStore = defineStore('ai', () => {
 
   async function select_model(name: string) {
     actionHistories.value.push(name)
-    const store = useStore()
     const modelFile = store.modelLists.find(m => m.name === name)
     if (modelFile) {
       await store.loadModel(modelFile)
@@ -96,7 +104,6 @@ export const useAiStore = defineStore('ai', () => {
   }
   async function next_action(name: string) {
     actionHistories.value.push(name)
-    const store = useStore()
     const animationFile = store.animationLists.find(m => m.name === name) || _.sample(store.animationLists)
     if (animationFile) {
       await store.loadAnimation(animationFile)
@@ -132,7 +139,10 @@ export const useAiStore = defineStore('ai', () => {
 
     return results
   }
-  async function generate(content = '请调用next_action函数来执行接下来的互动行为, 请以"【动作】"的格式进行输出。') {
+  async function generate(content = '请调用next_action函数来执行接下来的互动行为, 请以"【动作】"的格式进行输出, 并说出你的想法。') {
+    if (!settingStore.aiEnabled) {
+      return
+    }
     while (historyMessages.value.length > 8) {
       historyMessages.value.shift()
     }
@@ -156,6 +166,9 @@ export const useAiStore = defineStore('ai', () => {
     // 如果有工具调用，处理它们
     if (response.tool_calls && response.tool_calls.length > 0) {
       const toolResults = await handleToolCalls(response.tool_calls as ChatCompletionMessageFunctionToolCall[])
+      if (store.keyboardIdle) {
+        return '空闲中'
+      }
 
       // 发送工具执行结果回OpenAI
       const secondCompletion = await openai.chat.completions.create({
@@ -177,7 +190,6 @@ export const useAiStore = defineStore('ai', () => {
       //   ret,
       // ])
 
-      const store = useStore()
       store.typedText = content
       return content
     }
@@ -197,29 +209,19 @@ export const useAiStore = defineStore('ai', () => {
             ],
           })
           const content = secondCompletion.choices[0].message.content
-          const store = useStore()
           store.typedText = content
           return content
         }
       }
       return await generate()
-      // const content = response.content
-      // const ret: ChatCompletionMessageParam = {
-      //   role: 'assistant',
-      //   content,
-      // }
-      // historyMessages.value.push(...[
-      //   userMessage,
-      //   ret,
-      // ])
-
-      // return content
     }
   }
 
   async function changeModel(): Promise<MMDLoadFiles | undefined> {
-    if (Math.random() > 0.9) {
-      const store = useStore()
+    if (!settingStore.autoSwitchModel) {
+      return
+    }
+    if (Math.random() <= settingStore.modelSwitchProbability) {
       const model = _.sample(store.modelLists)
       if (model) {
         await store.loadModel(model)
@@ -229,6 +231,9 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   async function startGenerate() {
+    if (!settingStore.aiEnabled) {
+      return
+    }
     await generate('你已上线, 请开始调用函数，并输出你想说的话')
   }
   return {

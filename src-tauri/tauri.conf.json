@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "d-pet",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.moshangstudio.d-pet",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -19,6 +19,7 @@
         "transparent": true,
         "shadow": false,
         "acceptFirstMouse": true,
+        "center": true,
         "devtools": true
       }
     ],
@@ -33,6 +34,19 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "windows": {
+      "wix": {
+        "language": "zh-CN"
+      },
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "silent": true,
+        "type": "embedBootstrapper"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
