@@ -207,7 +207,6 @@ export const useStore = defineStore('store', () => {
       '初音.zip',
       '芙宁娜.zip',
       '菈乌玛.zip',
-      '弱音.zip',
       '瓦吉特.zip',
       '香奈美.zip',
       '萤.zip',
@@ -261,7 +260,6 @@ export const useStore = defineStore('store', () => {
       '站着打盹.vmd',
       '走路.vmd',
       '左右踩脚.vmd',
-      '左右向上摇手.vmd',
       '左右摇摆.vmd',
     ]
     for (const file of animationFiles) {

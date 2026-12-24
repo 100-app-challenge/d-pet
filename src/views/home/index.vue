@@ -109,7 +109,7 @@ onMounted(async () => {
   >
     <NSpin v-model:show="contentLoading">
       <div
-        class="main-content flex w-full justify-end h-full overflow-hidden "
+        class="main-content flex justify-end w-full h-full overflow-hidden "
         @mouseenter="mouseenter"
         @mouseleave="mouseleave"
       >
@@ -120,7 +120,6 @@ onMounted(async () => {
           :animations="animationLists"
           :selected-model="selectedModel"
           :selected-animation="selectedAnimation"
-          class="flex-shrink-0"
           @change-model="changeModel"
           @delete-model="deleteModel"
           @change-animation="changeAnimation"

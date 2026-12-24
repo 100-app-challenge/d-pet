@@ -15,6 +15,8 @@
         "title": "d-pet",
         "width": 260,
         "height": 400,
+        "minWidth": 160,
+        "minHeight": 200,
         "decorations": false,
         "transparent": true,
         "shadow": false,

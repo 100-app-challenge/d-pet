@@ -65,8 +65,11 @@ async function handleVmdFileSelect(event: Event) {
 </script>
 
 <template>
-  <div v-if="show" class="flex flex-col items-center gap-2 w-[40px]">
-    <div v-if="!isLock" class="flex flex-col items-center gap-2 bg-[#00000040] backdrop-blur-sm  p-1 rounded-lg">
+  <div class="flex flex-col flex-shrink-0 items-center gap-2 w-[40px] h-full overflow-hidden">
+    <div
+      v-if="show && !isLock"
+      class="flex flex-col max-h-screen w-full overflow-y-auto scrollbar-none overflow-x-hidden items-center gap-2 bg-[#00000040] backdrop-blur-sm  p-1 rounded-lg"
+    >
       <input
         ref="zipFileInput"
         type="file"
@@ -103,7 +106,7 @@ async function handleVmdFileSelect(event: Event) {
             切换模型
           </NTooltip>
         </template>
-        <NList class="model-list w-[160px] max-h-[200px] p-0 overflow-auto" hoverable clickable size="small">
+        <NList class="model-list max-w-full max-h-[200px] p-0 overflow-auto" hoverable clickable size="small">
           <NListItem v-for=" model in models" :key="model.name">
             <div class="flex items-center gap-2">
               <div
@@ -274,8 +277,8 @@ async function handleVmdFileSelect(event: Event) {
         锁定(任务栏右键图标解锁)
       </NTooltip>
     </div>
+    <div v-else class="w-[40px]" />
   </div>
-  <div v-else class="w-[40px]" />
 </template>
 
 <style scoped>
